@@ -3082,10 +3082,28 @@ void SomfyShade::moveToTarget(float pos, float tilt) {
   if(this->proto == radio_proto::AOK) {
     float delta = pos >= this->currentPos ? pos - this->currentPos : this->currentPos - pos;
     bool moving = this->direction != 0 || this->tiltDirection != 0;
-    if(tilt < 0 && delta < 1.5f && !moving) return;
-    if(moving) {
-      this->sendCommand(somfy_commands::My, this->repeats);
+    if(tilt < 0 && delta < 1.5f) {
+      if(moving) {
+        // Alexa "stop" sends a target equal to current position
+        this->sendCommand(somfy_commands::My, this->repeats);
+        this->p_target(this->currentPos);
+      }
       return;
+    }
+    int8_t neededDir = (pos > this->currentPos) ? 1 : ((pos < this->currentPos) ? -1 : 0);
+    if(moving && neededDir != 0) {
+      if(this->direction == neededDir) {
+        // Already moving in the requested direction! Retarget smoothly.
+        this->p_target(pos);
+        this->settingPos = true;
+        this->emitState();
+        return;
+      }
+      else {
+        // Moving in opposite direction - stop before reversing
+        this->sendCommand(somfy_commands::My, this->repeats);
+        delay(150);
+      }
     }
   }
   somfy_commands cmd = somfy_commands::My;
