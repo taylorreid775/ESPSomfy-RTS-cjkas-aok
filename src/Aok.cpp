@@ -88,8 +88,6 @@ static uint16_t aok_p1_dur = 0;
 static uint8_t aok_cpt_bits = 0;
 static uint8_t aok_payload[8];
 static uint8_t aok_inv_payload[8];
-static uint8_t aok_bit64 = 0;
-static uint8_t aok_inv_bit64 = 0;
 static unsigned int aok_pulses[MAX_TIMINGS];
 static uint16_t aok_pulse_count = 0;
 
@@ -111,8 +109,6 @@ bool RECEIVE_ATTR aokProcessPulse(uint32_t duration, bool wasHigh, somfy_rx_t *o
       if (duration >= 200 && duration <= 1000) {
         aok_state = aok_rx_state_t::WAIT_BIT_P1;
         aok_cpt_bits = 0;
-        aok_bit64 = 0;
-        aok_inv_bit64 = 0;
         memset(aok_payload, 0, sizeof(aok_payload));
         memset(aok_inv_payload, 0, sizeof(aok_inv_payload));
         if (aok_pulse_count < MAX_TIMINGS) aok_pulses[aok_pulse_count++] = duration;
@@ -142,20 +138,16 @@ bool RECEIVE_ATTR aokProcessPulse(uint32_t duration, bool wasHigh, somfy_rx_t *o
           if (aok_cpt_bits < 64) {
             aok_payload[aok_cpt_bits / 8] |= (bit << (7 - (aok_cpt_bits % 8)));
             aok_inv_payload[aok_cpt_bits / 8] |= (inv_bit << (7 - (aok_cpt_bits % 8)));
-          } else if (aok_cpt_bits == 64) {
-            aok_bit64 = bit;
-            aok_inv_bit64 = inv_bit;
           }
           aok_cpt_bits++;
           if (aok_pulse_count < MAX_TIMINGS) aok_pulses[aok_pulse_count++] = duration;
 
-          if (aok_cpt_bits >= 65) {
+          if (aok_cpt_bits >= 64) {
             aok_state = aok_rx_state_t::IDLE;
-            // Frame is complete - validate preamble, trailing bit, and checksum
-            // First check standard polarity
+            // Frame is complete (64 bits = 8 full bytes) - validate preamble and checksum!
             bool valid = false;
             uint8_t *chosen_payload = nullptr;
-            if (aok_payload[0] == 0xA3 && aok_bit64 == 1) {
+            if (aok_payload[0] == 0xA3) {
               uint8_t csum = (aok_payload[1] + aok_payload[2] + aok_payload[3] +
                               aok_payload[4] + aok_payload[5] + aok_payload[6]) & 0xFF;
               if (csum == aok_payload[7]) {
@@ -163,7 +155,7 @@ bool RECEIVE_ATTR aokProcessPulse(uint32_t duration, bool wasHigh, somfy_rx_t *o
                 chosen_payload = aok_payload;
               }
             }
-            if (!valid && aok_inv_payload[0] == 0xA3 && aok_inv_bit64 == 1) {
+            if (!valid && aok_inv_payload[0] == 0xA3) {
               uint8_t csum = (aok_inv_payload[1] + aok_inv_payload[2] + aok_inv_payload[3] +
                               aok_inv_payload[4] + aok_inv_payload[5] + aok_inv_payload[6]) & 0xFF;
               if (csum == aok_inv_payload[7]) {
@@ -175,7 +167,7 @@ bool RECEIVE_ATTR aokProcessPulse(uint32_t duration, bool wasHigh, somfy_rx_t *o
               if (out_rx) {
                 out_rx->clear();
                 out_rx->proto = radio_proto::AOK;
-                out_rx->bit_length = 65;
+                out_rx->bit_length = 64;
                 memcpy(out_rx->payload, chosen_payload, 8);
                 out_rx->pulseCount = aok_pulse_count;
                 memcpy(out_rx->pulses, aok_pulses, aok_pulse_count * sizeof(unsigned int));
