@@ -2886,8 +2886,8 @@ void SomfyShade::setMyPosition(int8_t pos, int8_t tilt) {
   }
 }
 void SomfyShade::moveToMyPosition() {
-  if(!this->isIdle()) return;
-  ESP_LOGI(TAG, "Moving to My Position");
+  ESP_LOGI(TAG, "Moving to My Position (isIdle=%d, currentPos=%.2f, myPos=%.2f)",
+      this->isIdle(), this->currentPos, this->myPos);
   if(this->tiltType == tilt_types::tiltonly) {
     this->p_currentPos(100.0f);
     this->p_myPos(-1.0f);
@@ -2916,19 +2916,12 @@ void SomfyShade::sendCommand(somfy_commands cmd, uint8_t repeat, uint8_t stepSiz
   // This sendCommand function will always be called externally. sendCommand at the remote level
   // is expected to be called internally when the motor needs commanded.
   if(this->bitLength == 0) this->bitLength = somfy.transceiver.config.type;
-  // A-OK: repeat Up/Down does not stop the motor (opposite reverses).
-  // Alexa "stop" is Close/Down, so any Up/Down while moving must be My.
-  if(this->proto == radio_proto::AOK && !this->isIdle() &&
-     (cmd == somfy_commands::Up || cmd == somfy_commands::Down)) {
-    SomfyRemote::sendCommand(somfy_commands::My, repeat);
-    if(this->tiltType != tilt_types::tiltonly) this->p_target(this->currentPos);
-    this->p_tiltTarget(this->currentTiltPos);
-    return;
-  }
-  // If same direction command sent while already moving, stop the state tracking.
-  // The real motor stops on its own when it receives the same direction again.
-  if((cmd == somfy_commands::Up && this->direction == -1) ||
-     (cmd == somfy_commands::Down && this->direction == 1)) {
+  // If same direction command sent while already moving, stop the state tracking (RTS only).
+  // The real Somfy motor stops on its own when it receives the same direction again.
+  // A-OK motors do not stop on same direction and reverse directly on opposite direction.
+  if(this->proto != radio_proto::AOK &&
+     ((cmd == somfy_commands::Up && this->direction == -1) ||
+      (cmd == somfy_commands::Down && this->direction == 1))) {
     ESP_LOGD(TAG, "Same command as dir");
     SomfyRemote::sendCommand(cmd, repeat);
     this->p_target(this->currentPos);
@@ -2936,7 +2929,18 @@ void SomfyShade::sendCommand(somfy_commands cmd, uint8_t repeat, uint8_t stepSiz
     this->setMovement(0);
     return;
   }
-  if(cmd == somfy_commands::Up) {
+  if(cmd == somfy_commands::Favorite) {
+    this->moveToMyPosition();
+    return;
+  }
+  else if(cmd == somfy_commands::Stop) {
+    SomfyRemote::sendCommand(somfy_commands::Stop, repeat);
+    if(this->tiltType != tilt_types::tiltonly) this->p_target(this->currentPos);
+    this->p_tiltTarget(this->currentTiltPos);
+    this->setMovement(0);
+    return;
+  }
+  else if(cmd == somfy_commands::Up) {
     if(this->tiltType == tilt_types::euromode) {
       // In euromode we need to long press for 2 seconds on the
       // up command.
@@ -3099,11 +3103,8 @@ void SomfyShade::moveToTarget(float pos, float tilt) {
         this->emitState();
         return;
       }
-      else {
-        // Moving in opposite direction - stop before reversing
-        this->sendCommand(somfy_commands::My, this->repeats);
-        delay(150);
-      }
+      // If moving in opposite direction, do not send stop!
+      // A-OK motors reverse directly when the opposite command is sent below.
     }
   }
   somfy_commands cmd = somfy_commands::My;
