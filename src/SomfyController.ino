@@ -103,6 +103,7 @@ void loop() {
   // put your main code here, to run repeatedly:
   //uint32_t heap = ESP.getFreeHeap();
   if(rebootDelay.reboot && millis() > rebootDelay.rebootTime) {
+    if(somfy.isDirty) somfy.commit();
     ESP_LOGI(TAG, "Rebooting after %lums", rebootDelay.rebootTime);
     net.end();
     ESP.restart();
