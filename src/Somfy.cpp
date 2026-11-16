@@ -248,6 +248,38 @@ void somfy_frame_t::decodeFrame(somfy_rx_t *rx) {
   this->pulseCount = rx->pulseCount;
   this->bitLength = rx->bit_length;
   this->rssi = ELECHOUSE_cc1101.getRssi();
+  this->proto = rx->proto;
+  if(rx->proto == radio_proto::AOK) {
+    this->remoteAddress = ((uint32_t)rx->payload[1] << 16) | ((uint32_t)rx->payload[2] << 8) | rx->payload[3];
+    uint16_t channelMask = ((uint16_t)rx->payload[4] << 8) | rx->payload[5];
+    this->rollingCode = channelMask;
+    this->rawCmd = rx->payload[6];
+    this->encKey = rx->payload[0];
+    this->checksum = rx->payload[7];
+    switch(this->rawCmd) {
+      case AOK_CMD_UP:
+        this->cmd = somfy_commands::Up;
+        break;
+      case AOK_CMD_DOWN:
+        this->cmd = somfy_commands::Down;
+        break;
+      case AOK_CMD_STOP:
+        this->cmd = somfy_commands::My;
+        break;
+      case AOK_CMD_PROG:
+        this->cmd = somfy_commands::Prog;
+        break;
+      default:
+        this->cmd = somfy_commands::My;
+        break;
+    }
+    uint8_t csum = (rx->payload[1] + rx->payload[2] + rx->payload[3] +
+                    rx->payload[4] + rx->payload[5] + rx->payload[6]) & 0xFF;
+    this->valid = (rx->payload[0] == 0xA3 && csum == rx->payload[7]);
+    this->processed = false;
+    this->lastReceiveTime = millis();
+    return;
+  }
   this->decodeFrame(rx->payload);
 }
 byte somfy_frame_t::encode80Byte7(byte start, uint8_t repeat) {
@@ -436,12 +468,21 @@ void somfy_frame_t::print() {
     ESP_LOGD(TAG, "KEY:%02X CS:%d", this->encKey, this->checksum);
 }
 bool somfy_frame_t::isSynonym(somfy_frame_t &frame) { return this->remoteAddress == frame.remoteAddress && this->cmd != frame.cmd && this->rollingCode == frame.rollingCode; }
-bool somfy_frame_t::isRepeat(somfy_frame_t &frame) { return this->remoteAddress == frame.remoteAddress && this->cmd == frame.cmd && this->rollingCode == frame.rollingCode; }
+bool somfy_frame_t::isRepeat(somfy_frame_t &frame) {
+  if (frame.proto == radio_proto::AOK) {
+    return this->remoteAddress == frame.remoteAddress &&
+           this->cmd == frame.cmd &&
+           this->rollingCode == frame.rollingCode &&
+           (millis() - this->lastReceiveTime < 800);
+  }
+  return this->remoteAddress == frame.remoteAddress && this->cmd == frame.cmd && this->rollingCode == frame.rollingCode;
+}
 void somfy_frame_t::copy(somfy_frame_t &frame) {
   if(this->isRepeat(frame)) {
     this->repeats++;
     this->rssi = frame.rssi;
     this->lqi = frame.lqi;
+    this->lastReceiveTime = millis();
   }
   else {
     this->synonym = this->isSynonym(frame);
@@ -450,12 +491,14 @@ void somfy_frame_t::copy(somfy_frame_t &frame) {
     this->rssi = frame.rssi;
     this->lqi = frame.lqi;
     this->cmd = frame.cmd;
+    this->proto = frame.proto;
     this->remoteAddress = frame.remoteAddress;
     this->rollingCode = frame.rollingCode;
     this->encKey = frame.encKey;
     this->checksum = frame.checksum;
     this->hwsync = frame.hwsync;
     this->repeats = frame.repeats;
+    this->lastReceiveTime = millis();
   }
 }
 void SomfyShadeController::end() { this->transceiver.disableReceive(); }
@@ -879,7 +922,10 @@ bool SomfyShade::isAtTarget() {
   else if(this->tiltType == tilt_types::none) return fabs(this->currentPos - this->target) < epsilon;
   return fabs(this->currentPos - this->target) < epsilon && fabs(this->currentTiltPos - this->tiltTarget) < epsilon; 
 }
-bool SomfyRemote::simMy() { return (this->flags & static_cast<uint8_t>(somfy_flags_t::SimMy)) > 0; }
+bool SomfyRemote::simMy() {
+  if(this->proto == radio_proto::AOK) return true;
+  return (this->flags & static_cast<uint8_t>(somfy_flags_t::SimMy)) > 0;
+}
 void SomfyRemote::setSimMy(bool bSimMy) { bSimMy ? this->flags |= static_cast<uint8_t>(somfy_flags_t::SimMy) : this->flags &= ~(static_cast<uint8_t>(somfy_flags_t::SimMy)); }
 bool SomfyRemote::hasSunSensor() { return (this->flags & static_cast<uint8_t>(somfy_flags_t::SunSensor)) > 0;}
 bool SomfyRemote::hasLight() { return (this->flags & static_cast<uint8_t>(somfy_flags_t::Light)) > 0; }
@@ -1148,13 +1194,15 @@ void SomfyShade::checkMovement() {
       if(this->settingPos) {
         if(!isAtTarget()) {
           ESP_LOGD(TAG, "We are not at our tilt target: %.2f", this->tiltTarget);
-          if(this->target != 100.0) SomfyRemote::sendCommand(somfy_commands::My, this->repeats);
+          if(this->proto == radio_proto::AOK || this->target != 100.0)
+            SomfyRemote::sendCommand(somfy_commands::My, this->repeats);
           delay(100);
           // We now need to move the tilt to the position we requested.
           this->moveToTiltTarget(this->tiltTarget);
         }
         else
-          if(this->target != 100.0) SomfyRemote::sendCommand(somfy_commands::My, this->repeats);
+          if(this->proto == radio_proto::AOK || this->target != 100.0)
+            SomfyRemote::sendCommand(somfy_commands::My, this->repeats);
       }
       this->p_direction(0);
       this->tiltStart = curTime;
@@ -1200,13 +1248,15 @@ void SomfyShade::checkMovement() {
       if(this->settingPos) {
         if(!isAtTarget()) {
           ESP_LOGD(TAG, "We are not at our tilt target: %.2f", this->tiltTarget);
-          if(this->target != 0.0) SomfyRemote::sendCommand(somfy_commands::My, this->repeats);
+          if(this->proto == radio_proto::AOK || this->target != 0.0)
+            SomfyRemote::sendCommand(somfy_commands::My, this->repeats);
           delay(100);
           // We now need to move the tilt to the position we requested.
           this->moveToTiltTarget(this->tiltTarget);
         }
         else
-          if(this->target != 0.0) SomfyRemote::sendCommand(somfy_commands::My, this->repeats);
+          if(this->proto == radio_proto::AOK || this->target != 0.0)
+            SomfyRemote::sendCommand(somfy_commands::My, this->repeats);
       }
       this->p_direction(0);
       this->tiltStart = curTime;
@@ -2152,13 +2202,24 @@ void SomfyShade::processFrame(somfy_frame_t &frame, bool internal) {
   // any linked remotes that may happen to be on the same ESPSomfy RTS
   // device can trigger the appropriate actions.
   if(this->shadeId == 255) return; 
-  bool hasRemote = this->getRemoteAddress() == frame.remoteAddress;
-  if(!hasRemote) {
-    for(uint8_t i = 0; i < SOMFY_MAX_LINKED_REMOTES; i++) {
-      if(this->linkedRemotes[i].getRemoteAddress() == frame.remoteAddress) {
-        if(frame.cmd != somfy_commands::Sensor) this->linkedRemotes[i].setRollingCode(frame.rollingCode);
-        hasRemote = true;
-        break;      
+  if((this->proto == radio_proto::AOK) != (frame.proto == radio_proto::AOK)) return;
+  bool hasRemote = false;
+  if(this->proto == radio_proto::AOK) {
+    if(!aokChannelMatches(this->aokChannel, frame.rollingCode)) return;
+    hasRemote = true;
+    if(!internal && frame.remoteAddress != this->getRemoteAddress()) {
+      this->linkRemote(frame.remoteAddress, frame.rollingCode);
+    }
+  }
+  else {
+    hasRemote = this->getRemoteAddress() == frame.remoteAddress;
+    if(!hasRemote) {
+      for(uint8_t i = 0; i < SOMFY_MAX_LINKED_REMOTES; i++) {
+        if(this->linkedRemotes[i].getRemoteAddress() == frame.remoteAddress) {
+          if(frame.cmd != somfy_commands::Sensor) this->linkedRemotes[i].setRollingCode(frame.rollingCode);
+          hasRemote = true;
+          break;      
+        }
       }
     }
   }
@@ -2855,6 +2916,15 @@ void SomfyShade::sendCommand(somfy_commands cmd, uint8_t repeat, uint8_t stepSiz
   // This sendCommand function will always be called externally. sendCommand at the remote level
   // is expected to be called internally when the motor needs commanded.
   if(this->bitLength == 0) this->bitLength = somfy.transceiver.config.type;
+  // A-OK: repeat Up/Down does not stop the motor (opposite reverses).
+  // Alexa "stop" is Close/Down, so any Up/Down while moving must be My.
+  if(this->proto == radio_proto::AOK && !this->isIdle() &&
+     (cmd == somfy_commands::Up || cmd == somfy_commands::Down)) {
+    SomfyRemote::sendCommand(somfy_commands::My, repeat);
+    if(this->tiltType != tilt_types::tiltonly) this->p_target(this->currentPos);
+    this->p_tiltTarget(this->currentTiltPos);
+    return;
+  }
   // If same direction command sent while already moving, stop the state tracking.
   // The real motor stops on its own when it receives the same direction again.
   if((cmd == somfy_commands::Up && this->direction == -1) ||
@@ -3006,13 +3076,17 @@ void SomfyShade::moveToTiltTarget(float target) {
 void SomfyShade::moveToTarget(float pos, float tilt) {
   ESP_LOGI(TAG, "[Shade %u] moveToTarget(pos=%.2f, tilt=%.2f) settingPos=%d direction=%d currentTarget=%.2f currentPos=%.2f",
       this->getShadeId(), pos, tilt, this->settingPos, this->direction, this->target, this->currentPos);
-  // A-OK cannot seek. Alexa "stop" is a position write to the current %,
-  // which would otherwise send Up/Down and reverse the motor.
-  if(this->proto == radio_proto::AOK && (this->direction != 0 || this->tiltDirection != 0)) {
-    SomfyRemote::sendCommand(somfy_commands::My, this->repeats);
-    if(this->tiltType != tilt_types::tiltonly) this->p_target(this->currentPos);
-    this->p_tiltTarget(this->currentTiltPos);
-    return;
+  // A-OK cannot seek while moving. Alexa "stop" is a position write to the
+  // current %; that must TX Stop, not Up/Down (which reverses to the other
+  // limit). Idle My remains favorite — a no-op here when already at pos.
+  if(this->proto == radio_proto::AOK) {
+    float delta = pos >= this->currentPos ? pos - this->currentPos : this->currentPos - pos;
+    bool moving = this->direction != 0 || this->tiltDirection != 0;
+    if(tilt < 0 && delta < 1.5f && !moving) return;
+    if(moving) {
+      this->sendCommand(somfy_commands::My, this->repeats);
+      return;
+    }
   }
   somfy_commands cmd = somfy_commands::My;
   if(this->isToggle()) {
@@ -3220,6 +3294,11 @@ int8_t SomfyShade::fromJSON(JsonObject &obj) {
     }
     if(!obj["sunSensor"].isNull()) this->setSunSensor(obj["sunSensor"]);
     if(!obj["simMy"].isNull()) this->setSimMy(obj["simMy"]);
+    if(!obj["myPos"].isNull()) {
+      float mp = obj["myPos"].as<float>();
+      if(mp >= 0.0f && mp <= 100.0f) this->p_myPos(this->transformPosition(mp));
+      else this->p_myPos(-1.0f);
+    }
     if(!obj["light"].isNull()) this->setLight(obj["light"]);
     if(!obj["gpioFlags"].isNull()) this->gpioFlags = obj["gpioFlags"];
     if(!obj["gpioLLTrigger"].isNull()) {
@@ -3820,6 +3899,7 @@ void SomfyRemote::sendCommand(somfy_commands cmd, uint8_t repeat, uint8_t stepSi
       case somfy_commands::Prog:
         aokCmd = AOK_CMD_PROG;
         break;
+      case somfy_commands::Stop:
       default:
         aokCmd = AOK_CMD_STOP;
         break;
@@ -4160,6 +4240,27 @@ void somfy_rx_queue_t::init() {
   memset(&this->index[0], 0xFF, MAX_RX_BUFFER);
   this->length = 0;
 }
+void RECEIVE_ATTR somfy_rx_queue_t::push(somfy_rx_t *rx) {
+  if(this->length >= MAX_RX_BUFFER) {
+    uint8_t ndx = this->index[MAX_RX_BUFFER - 1];
+    if(ndx < MAX_RX_BUFFER) this->items[ndx].pulseCount = 0;
+    this->index[MAX_RX_BUFFER - 1] = 255;
+    this->length--;
+  }
+  uint8_t first = 0;
+  for(uint8_t i = 0; i < MAX_RX_BUFFER; i++) {
+    if(this->items[i].pulseCount == 0) {
+      first = i;
+      memcpy(&this->items[i], rx, sizeof(somfy_rx_t));
+      break;
+    }
+  }
+  for(uint8_t i = MAX_RX_BUFFER - 1; i > 0; i--) {
+    this->index[i] = this->index[i - 1];
+  }
+  this->length++;
+  this->index[0] = first;
+}
 bool somfy_rx_queue_t::pop(somfy_rx_t *rx) {
   // Read off the data from the oldest index.
   //Serial.println("Popping RX Queue");
@@ -4268,15 +4369,16 @@ void RECEIVE_ATTR Transceiver::handleReceive() {
     static unsigned long last_time = 0;
     const long time = micros();
     const unsigned int duration = time - last_time;
+    last_time = time;
+    bool wasHigh = (digitalRead(interruptPin) == LOW);
+    static somfy_rx_t aok_rx_buf;
+    if (aokProcessPulse(duration, wasHigh, &aok_rx_buf)) {
+      rx_queue.push(&aok_rx_buf);
+    }
     if (duration < bitMin) {
-        // The incoming bit is < 448us so it is probably a glitch so blow it off.
-        // We need to ignore this bit.
-        // REMOVE THIS AFTER WE DETERMINE THAT THE out-of-bounds stuff isn't a problem.  If there are bits
-        // from the previous frame then we will capture this data here.
         if(somfy_rx.pulseCount < MAX_TIMINGS && somfy_rx.cpt_synchro_hw > 0) somfy_rx.pulses[somfy_rx.pulseCount++] = duration;
         return;
     }
-    last_time = time;
     switch (somfy_rx.status) {
     case waiting_synchro:
         if(somfy_rx.pulseCount < MAX_TIMINGS) somfy_rx.pulses[somfy_rx.pulseCount++] = duration;
@@ -4357,37 +4459,8 @@ void RECEIVE_ATTR Transceiver::handleReceive() {
         break;
     }
     if (somfy_rx.status == receiving_data && somfy_rx.cpt_bits >= somfy_rx.bit_length) {
-        // Since we are operating within the interrupt all data really needs to be static
-        // for the handoff to the frame decoder.  For this reason we are buffering up to
-        // 3 total frames.  Althought it may not matter considering the length of a packet
-        // will likely not push over the loop timing.  For now lets assume that there
-        // may be some pressure on the loop for features.
-        if(rx_queue.length >= MAX_RX_BUFFER) {
-          // We have overflowed the buffer simply empty the last item
-          // in this instance we will simply throw it away.
-          uint8_t ndx = rx_queue.index[MAX_RX_BUFFER - 1];
-          if(ndx < MAX_RX_BUFFER) rx_queue.items[ndx].pulseCount = 0;
-          //memset(&this->items[ndx], 0x00, sizeof(somfy_rx_t));
-          rx_queue.index[MAX_RX_BUFFER - 1] = 255;
-          rx_queue.length--;
-        }
-        uint8_t first = 0;
-        // Place this record in the first empty slot.  There will
-        // be one since we cleared a space above should there
-        // be an overflow.
-        for(uint8_t i = 0; i < MAX_RX_BUFFER; i++) {
-          if(rx_queue.items[i].pulseCount == 0) {
-            first = i;
-            memcpy(&rx_queue.items[i], &somfy_rx, sizeof(somfy_rx_t));
-            break;
-          }
-        }
-        // Move the index so that it is the at position 0.  The oldest item will fall off.
-        for(uint8_t i = MAX_RX_BUFFER - 1; i > 0; i--) {
-          rx_queue.index[i] = rx_queue.index[i - 1];
-        }
-        rx_queue.length++;
-        rx_queue.index[0] = first;
+        somfy_rx.proto = radio_proto::RTS;
+        rx_queue.push(&somfy_rx);
         memset(&somfy_rx.payload, 0x00, sizeof(somfy_rx.payload));
         somfy_rx.cpt_synchro_hw = 0;
         somfy_rx.previous_bit = 0x00;
@@ -5036,13 +5109,20 @@ void Transceiver::beginTransmit() {
       this->disableReceive();
       pinMode(this->config.TXPin, OUTPUT);
       digitalWrite(this->config.TXPin, 0);
+      if(fabs(this->config.frequency - SOMFY_FREQUENCY) > 0.05f) {
+        ELECHOUSE_cc1101.setMHZ(SOMFY_FREQUENCY);
+        delay(4);
+      }
       ELECHOUSE_cc1101.SetTx();
     }
 }
 void Transceiver::endTransmit() {
     if(this->config.enabled) {
       ELECHOUSE_cc1101.setSidle();
-      //delay(100);
+      if(fabs(this->config.frequency - SOMFY_FREQUENCY) > 0.05f) {
+        ELECHOUSE_cc1101.setMHZ(this->config.frequency);
+        delay(4);
+      }
       this->enableReceive();
     }
 }

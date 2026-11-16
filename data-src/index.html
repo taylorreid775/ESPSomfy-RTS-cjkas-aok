@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html>
 <head>
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -967,6 +967,10 @@
                                         <span id="spanFrequency" style="color:black;" data-bind="transceiver.config.frequency" data-datatype="float" data-fmttype="number" data-fmtmask="#,###.000"></span><span>MHz</span>
                                     </span>
                                 </label>
+                                <div style="margin-top:4px;display:flex;gap:6px;justify-content:flex-end;">
+                                    <button type="button" class="button-outline" style="font-size:11px;padding:2px 8px;height:auto;line-height:1.4;" onclick="somfy.setRadioFreq(433.42);">Somfy 433.42</button>
+                                    <button type="button" class="button-outline" style="font-size:11px;padding:2px 8px;height:auto;line-height:1.4;" onclick="somfy.setRadioFreq(433.92);">A-OK 433.92</button>
+                                </div>
                             </div>
                             <div class="field-group" style="margin-top:-10px;">
                                 <input id="slidRxBandwidth" name="rxBandwidth" type="range" min="5803" max="81250" step="1" style="width:100%;" data-bind="transceiver.config.rxBandwidth" data-setonly="true" data-datatype="float" data-mult="100" oninput="somfy.rxBandwidthChanged(this);" />

@@ -29,6 +29,7 @@ enum class radio_proto : byte { // Ordinal byte 0-255
   GP_Remote = 0x09,
   AOK = 0x0A
 };
+#define SOMFY_FREQUENCY 433.42f
 enum class somfy_commands : byte {
     Unknown0 = 0x0,
     My = 0x1,
@@ -96,6 +97,7 @@ typedef enum {
 struct somfy_rx_t {
     void clear() {
       this->status = t_status::waiting_synchro;
+      this->proto = radio_proto::RTS;
       this->bit_length = 56;
       this->cpt_synchro_hw = 0;
       this->cpt_bits = 0;
@@ -106,6 +108,7 @@ struct somfy_rx_t {
       this->pulseCount = 0;
     }
     t_status status;
+    radio_proto proto = radio_proto::RTS;
     uint8_t bit_length = 56;
     uint8_t cpt_synchro_hw = 0;
     uint8_t cpt_bits = 0;
@@ -191,6 +194,7 @@ struct somfy_frame_t {
     uint16_t pulseCount = 0;
     uint8_t stepSize = 0;
     uint8_t rawCmd = 0;
+    uint32_t lastReceiveTime = 0;
     void print();
     void encode80BitFrame(byte *frame, uint8_t repeat);
     byte calc80Checksum(byte b0, byte b1, byte b2);

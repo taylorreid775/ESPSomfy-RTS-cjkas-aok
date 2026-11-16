@@ -4212,6 +4212,13 @@ class Somfy {
     frequencyChanged(el) {
         document.getElementById('spanFrequency').innerText = (el.value / 1000).fmt('#,##0.000');
     }
+    setRadioFreq(freq) {
+        let slid = document.getElementById('slidFrequency');
+        if (slid) {
+            slid.value = Math.round(freq * 1000);
+            this.frequencyChanged(slid);
+        }
+    }
     txPowerChanged(el) {
         console.log(el.value);
         let lvls = [-30, -20, -15, -10, -6, 0, 5, 7, 10, 11, 12];
