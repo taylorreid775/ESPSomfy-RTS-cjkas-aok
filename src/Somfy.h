@@ -26,7 +26,8 @@ enum class radio_proto : byte { // Ordinal byte 0-255
   RTW = 0x01,
   RTV = 0x02,
   GP_Relay = 0x08,
-  GP_Remote = 0x09
+  GP_Remote = 0x09,
+  AOK = 0x0A
 };
 enum class somfy_commands : byte {
     Unknown0 = 0x0,
@@ -225,6 +226,7 @@ class SomfyRemote {
     uint32_t m_remoteAddress = 0;
   public:
     radio_proto proto = radio_proto::RTS;
+    uint8_t aokChannel = 1;
     uint8_t gpioFlags = 0;
     int8_t gpioDir = 0;
     uint8_t gpioUp = 0;
@@ -505,6 +507,7 @@ class Transceiver {
     void disableReceive();
     somfy_frame_t& lastFrame();
     void sendFrame(byte *frame, uint8_t sync, uint8_t bitLength = 56);
+    void sendAokCommand(uint32_t remoteId, uint8_t channel, uint8_t command);
     void beginTransmit();
     void endTransmit();
     void emitFrame(somfy_frame_t *frame, somfy_rx_t *rx = nullptr);

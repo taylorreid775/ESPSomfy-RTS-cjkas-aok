@@ -7,7 +7,7 @@
 #include "WResp.h"
 
 #ifndef FW_VERSION
-  #define FW_VERSION "v3.0.12" // Fallback if app_version.py script fails
+  #define FW_VERSION "v3.0.13+aok" // Fallback if app_version.py script fails
 #endif
 
 enum class conn_types_t : byte {
@@ -184,7 +184,7 @@ class ConfigSettings: BaseSettings {
     appver_t fwVersion;
     appver_t appVersion;
     bool ssdpBroadcast = true;
-    bool checkForUpdate = true;
+    bool checkForUpdate = false;
     uint8_t status;
     IPSettings IP;
     WifiSettings WIFI;

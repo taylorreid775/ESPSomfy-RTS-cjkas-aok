@@ -241,6 +241,7 @@ static void serializeShadeRef(SomfyShade *shade, JsonFormatter &json) {
   json.addElem("flipPosition", shade->flipCommands);
   json.addElem("bitLength", shade->bitLength);
   json.addElem("proto", static_cast<uint8_t>(shade->proto));
+  json.addElem("aokChannel", shade->aokChannel);
   json.addElem("flags", shade->flags);
   json.addElem("sunSensor", shade->hasSunSensor());
   json.addElem("hasLight", shade->hasLight());
@@ -269,6 +270,7 @@ static void serializeShade(SomfyShade *shade, JsonFormatter &json) {
   json.addElem("shadeType", static_cast<uint8_t>(shade->shadeType));
   json.addElem("bitLength", shade->bitLength);
   json.addElem("proto", static_cast<uint8_t>(shade->proto));
+  json.addElem("aokChannel", shade->aokChannel);
   json.addElem("flags", shade->flags);
   json.addElem("flipCommands", shade->flipCommands);
   json.addElem("flipPosition", shade->flipPosition);

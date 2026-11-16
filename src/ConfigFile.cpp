@@ -10,9 +10,9 @@ static const char *TAG = "ConfigFile";
 
 extern Preferences pref;
 
-#define SHADE_HDR_VER 24
+#define SHADE_HDR_VER 25
 #define SHADE_HDR_SIZE 76
-#define SHADE_REC_SIZE 276
+#define SHADE_REC_SIZE 280
 #define GROUP_REC_SIZE 200
 #define TRANS_REC_SIZE 74
 #define ROOM_REC_SIZE 29
@@ -878,6 +878,8 @@ bool ShadeConfigFile::readShadeRecord(SomfyShade *shade) {
   if(shade->proto == radio_proto::GP_Remote)
     pinMode(shade->gpioMy, OUTPUT);
   if(this->header.version >= 19) shade->roomId = this->readUInt8(0);
+  if(this->header.version >= 25) shade->aokChannel = this->readUInt8(1);
+  else shade->aokChannel = 1;
   if(this->file.position() != startPos + this->header.shadeRecordSize) {
     ESP_LOGD(TAG, "Reading to end of shade record");
     this->seekChar(CFG_REC_END);
@@ -1014,7 +1016,8 @@ bool ShadeConfigFile::writeShadeRecord(SomfyShade *shade) {
   this->writeUInt8(shade->gpioDown);
   this->writeUInt8(shade->gpioMy);
   this->writeUInt8(shade->gpioFlags);
-  this->writeUInt8(shade->roomId, CFG_REC_END);
+  this->writeUInt8(shade->roomId);
+  this->writeUInt8(shade->aokChannel, CFG_REC_END);
   return true;  
 }
 bool ShadeConfigFile::writeSettingsRecord() {
