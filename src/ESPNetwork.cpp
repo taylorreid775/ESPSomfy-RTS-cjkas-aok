@@ -109,15 +109,13 @@ void ESPNetwork::loop() {
         uint8_t bssid[6];
         int32_t channel = 0;
         if(this->getStrongestAP(settings.WIFI.ssid, bssid, &channel)) {
-          if(!WiFi.BSSID() || memcmp(bssid, WiFi.BSSID(), sizeof(bssid)) != 0) {
-            if(!this->connected()) {
-              ESP_LOGD(TAG, "Connecting to AP %02X:%02X:%02X:%02X:%02X:%02X CH: %d", bssid[0], bssid[1], bssid[2], bssid[3], bssid[4], bssid[5], channel);
-              this->connectWiFi(bssid, channel);
-            }
-            else {
-              ESP_LOGD(TAG, "Found stronger AP %02X:%02X:%02X:%02X:%02X:%02X CH: %d", bssid[0], bssid[1], bssid[2], bssid[3], bssid[4], bssid[5], channel);
-              this->changeAP(bssid, channel);
-            }
+          if(!this->connected()) {
+            ESP_LOGD(TAG, "Connecting to AP %02X:%02X:%02X:%02X:%02X:%02X CH: %d", bssid[0], bssid[1], bssid[2], bssid[3], bssid[4], bssid[5], channel);
+            this->connectWiFi(bssid, channel);
+          }
+          else if(!WiFi.BSSID() || memcmp(bssid, WiFi.BSSID(), sizeof(bssid)) != 0) {
+            ESP_LOGD(TAG, "Found stronger AP %02X:%02X:%02X:%02X:%02X:%02X CH: %d", bssid[0], bssid[1], bssid[2], bssid[3], bssid[4], bssid[5], channel);
+            this->changeAP(bssid, channel);
           }
         }
         _apScanning = false;
@@ -131,9 +129,12 @@ void ESPNetwork::loop() {
       // our target exists we will exit out of the Soft AP and start that connection.  We are also
       // going to continuously scan when there is no connection and our preferred connection is wifi.
       if(ctype == conn_types_t::wifi) {
-        // Scan for an AP but only if we are not already scanning.
-        if(!_apScanning && WiFi.scanNetworks(true, false, true, 300, 0, settings.WIFI.ssid) == -1) {
-          _apScanning = true;
+        // Scan for an AP but only if we are not already scanning, throttled to every 5 seconds.
+        if(!_apScanning && (millis() - this->lastWifiScan > 5000)) {
+          if(WiFi.scanNetworks(true, false, true, 300, 0, settings.WIFI.ssid) == -1) {
+            _apScanning = true;
+          }
+          this->lastWifiScan = millis();
         }
       }
     }
@@ -239,6 +240,7 @@ void ESPNetwork::setConnected(conn_types_t connType) {
   safe_wdt_reset();
   this->connType = connType;
   this->connectTime = millis();
+  this->disconnectTime = 0;
   connectRetries = 0;
   ESP_LOGI(TAG, "Setting connected...");
   if(this->connType == conn_types_t::wifi) {
@@ -511,7 +513,6 @@ bool ESPNetwork::connect(conn_types_t ctype) {
 #endif
   if(ctype == conn_types_t::ap || (!this->connected() && millis() > this->disconnectTime + CONNECT_TIMEOUT)) {
     if(!this->softAPOpened && !this->openingSoftAP) {
-      this->disconnectTime = millis();
       this->openSoftAP();
     }
     else if(this->softAPOpened && !this->openingSoftAP && 
@@ -597,7 +598,7 @@ void ESPNetwork::networkEvent(WiFiEvent_t event) {
     case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:    
       ESP_LOGI(TAG, "(evt) Disconnected from WiFi STA access point. Connecting: %d", net.connecting());
       net.connType = conn_types_t::unset;
-      net.disconnectTime = millis();
+      if(net.disconnectTime == 0) net.disconnectTime = millis();
       net.clearConnecting();
       break;
     case ARDUINO_EVENT_WIFI_STA_AUTHMODE_CHANGE: ESP_LOGI(TAG, "(evt) Authentication mode of STA access point has changed"); break;
@@ -630,7 +631,7 @@ void ESPNetwork::networkEvent(WiFiEvent_t event) {
     case ARDUINO_EVENT_ETH_DISCONNECTED:
       ESP_LOGI(TAG, "(evt) Ethernet Disconnected");
       net.connType = conn_types_t::unset;
-      net.disconnectTime = millis();
+      if(net.disconnectTime == 0) net.disconnectTime = millis();
       net.clearConnecting();
       break;
     case ARDUINO_EVENT_ETH_START:

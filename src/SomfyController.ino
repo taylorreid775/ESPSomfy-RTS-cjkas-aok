@@ -109,6 +109,16 @@ void loop() {
     ESP.restart();
     return;
   }
+  // Auto-recovery watchdog: if disconnected for > 5 minutes and no user is configuring on SoftAP, reboot cleanly
+  if(settings.WIFI.ssid[0] != '\0' && !net.connected() && net.disconnectTime > 0 && (millis() - net.disconnectTime > 300000)) {
+    if(!net.softAPOpened || WiFi.softAPgetStationNum() == 0) {
+      ESP_LOGE(TAG, "Network disconnected for > 5m. Restarting ESP32 to recover...");
+      if(somfy.isDirty) somfy.commit();
+      net.end();
+      ESP.restart();
+      return;
+    }
+  }
   uint32_t timing = millis();
   
   net.loop();
