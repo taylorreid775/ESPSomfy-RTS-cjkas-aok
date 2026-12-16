@@ -1,4 +1,24 @@
-## This is a fork which was created  because the original repo seems to be bandoned and I was annoyed by constant restarts of my ESPSomfy. I've fixed some of the major issues caused by watchdog restarts. There are also compiled binaries in my fork if someone is experiencing same issues
+# ESPSomfy-RTS-cjkas-aok
+
+> **Why this fork exists:** This repository is a fork of [`cjkas/ESPSomfy-RTS`](https://github.com/cjkas/ESPSomfy-RTS) (`v3.0.13`, itself a stability-focused fork of [`rstrouse/ESPSomfy-RTS`](https://github.com/rstrouse/ESPSomfy-RTS)). It was created to control **both Somfy RTS (433.42 MHz) and A-OK / AC136 (433.92 MHz)** blinds from a **single ESP32 + CC1101** transceiver, rather than running separate hardware controllers or losing unified Home Assistant / `ESPSomfy-RTS-HA` integration.
+>
+> **Note — Not for everyone (deviation from upstream):** A single CC1101 radio can only listen (RX) on one frequency at a time — either 433.42 MHz (Somfy RTS) or 433.92 MHz (A-OK / AC136). Because my Somfy blinds only ever need to be fully up or fully down, listening to physical remotes for intermediate position tracking was much more useful for my A-OK blinds than for Somfy. As a result, this fork prioritizes **433.92 MHz** for RX (real-time A-OK position tracking) and hops to **433.42 MHz** for Somfy TX. If you rely on real-time Somfy remote tracking and intermediate Somfy positions, you can switch the RX base frequency in **Radio Settings** using the **Somfy 433.42** and **A-OK 433.92** preset buttons (the firmware hops to the other frequency on TX and returns to whichever base frequency you selected for RX).
+
+## What Was Added & Changed
+
+- **A-OK / AC136 TX & RX support (`v3.0.14+aok-rx`):** Full transmit and receive support for A-OK / AC136 motors, including 64-bit frame validation accounting for the radio silence interval.
+- **Dual-frequency hopping & real-time position tracking:** Listens on **433.92 MHz** (recommended) to decode physical AC136 remote presses (`Up`, `Down`, `Stop`) and keep dead-reckoning position (`currentPos`) accurate, while automatically hopping to **433.42 MHz** to transmit Somfy RTS frames and immediately returning to 433.92 MHz RX. Includes automatic linking of physical AC136 remotes.
+- **Mid-motion retargeting for A-OK:** Supports retargeting to a new position, moving to a favorite position, or reversing direction while an A-OK blind is already in motion without stopping first.
+- **Upstream GitHub OTA disabled:** Stock GitHub OTA updates are disabled so upstream releases cannot accidentally overwrite this custom firmware (update via the web UI or HTTP OTA instead).
+- **Reliability fixes:** Flushes pending dirty shade state before rebooting, fixes the Wi-Fi reconnection BSSID check, and adds a 5-minute Wi-Fi auto-recovery watchdog.
+
+See [**`AOK.md`**](./AOK.md) for setup, frequency strategy, pairing, and physical remote-linking instructions.
+
+---
+
+## Upstream Fork Notes (`cjkas/ESPSomfy-RTS`)
+
+This is a fork which was created  because the original repo seems to be bandoned and I was annoyed by constant restarts of my ESPSomfy. I've fixed some of the major issues caused by watchdog restarts. There are also compiled binaries in my fork if someone is experiencing same issues
 
   * Fixed a lot of bugs causing constant restarts by migrating to AsyncWebServer and AsyncSockets
   * Moved logging from serial to esp dedicated logging lib
@@ -10,6 +30,10 @@
 ## There is a partition layout modification it's just better to perform full ESP32 wipeout. Perform backup then wipeout the firmware and restore from the bkp.
   * fwname: firmware-only binary for OTA updates
   * obname: onboard image (bootloader + partitions + firmware + littlefs merged) for flashing a new chip via USB/serial
+
+---
+
+> *Original upstream README from [`rstrouse/ESPSomfy-RTS`](https://github.com/rstrouse/ESPSomfy-RTS):*
 
 # ESPSomfy-RTS <image src="https://user-images.githubusercontent.com/47839015/218898940-3541b360-5c49-4e38-a918-392cd0408b76.png" align="right" style="width:177px;display:inline-block;float:right"></image>
 
